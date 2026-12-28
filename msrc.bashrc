@@ -30,7 +30,7 @@
 # =========================================
 declare -gr BASH_MSRC_VERSION="23.12.28"
 declare -gr BASH_MSRC_CORE="$BASH_SOURCE"
-declare -gr BASH_MSRC_MD5=3a25377df47b6a21717b25bc1886b215
+declare -gr BASH_MSRC_MD5=b9f30a49b81f1b125c663f79cb704c59
 
 # Load System BASH Completions: Standard
 [ -r "/etc/bash_completion" ] && source "/etc/bash_completion"
@@ -411,22 +411,32 @@ msrc() {
 			return 0
 			;;
 		"list"|"ls"|"-l"|"-L")
-			local x y
+			local x y line
 			local pBuffer=""
 			local longestName=0
 			local name
-			local desc
-			local descs=()
+			local desc=()
+			local tdesc
 			local names=()
+			local files=( "$BASH_MSRC_DIR"/*.bashrc )
+
+			# Only a Description comment supplies text for either list format.
+			for x in "${files[@]}"; do
+				tdesc=""
+				while IFS= read -r line || [[ -n $line ]]; do
+					if [[ $line =~ ^#[[:blank:]]*[Dd]escription:[[:blank:]]*(.*)$ ]]; then
+						tdesc="${BASH_REMATCH[1]}"
+						break
+					fi
+				done < "$x"
+				desc+=( "$tdesc" )
+			done
 
 			if [ ! "$2" = "--fancy" ]&&[ "$1" != "-L" ]; then
 				# Simpler List Format for lower end systems
-				local dm
 				local maxDescLength=9999
-				local names=()
-				local descs=()
 
-				for x in $BASH_MSRC_DIR/*.bashrc; do
+				for x in "${files[@]}"; do
 					if [ -x "$x" ]; then
 						name=$(echo -en "\e[32;1m")
 					else
@@ -436,33 +446,22 @@ msrc() {
 					y=${x/*\/}
 					y=${y/%.bashrc}
 					name+=$y
-					mapfile -t dm < "$x"
-					for desc in "${dm[@]}"; do
-						[[ "$desc" =~ ^# ]] || continue
-						if [[ "$desc" =~ ^#[[:blank:]]*(D|d)escription:[[:blank:]]* ]]; then
-							desc=${desc#${BASH_REMATCH[0]}}
-							break
-						else
-							desc=""
-						fi
-					done
 
 					[ "$longestName" -lt "${#name}" ] && longestName=${#name}
 					names+=( "$name" )
-
-					descs+=( "$desc" )
 				done
 				longestName=$((longestName + 1))
 
 				if [ -t 1 ]&&[ "$COLUMNS" ]; then
 					maxDescLength=$((COLUMNS - longestName + 5))
+					[ "$maxDescLength" -lt 0 ] && maxDescLength=0
 				fi
 
 				echo -en "\e[1m"
 				pBuffer+=$(printf "%-$((longestName - 7))s %s" "NAME" "DESCRIPTION")$'\n'
 
 				for ((x=0; x < ${#names[@]}; x++)); do
-					pBuffer+=$(printf "%-${longestName}s %s" "${names[x]}" "${descs[x]:0:maxDescLength}")$'\n'
+					pBuffer+=$(printf "%-${longestName}s %s" "${names[x]}" "${desc[x]:0:maxDescLength}")$'\n'
 				done
 
 				echo "$pBuffer"
@@ -471,12 +470,11 @@ msrc() {
 				return 0
 			fi
 
-			local file=()
-			local tdesc=""
 			local tname=""
 			local status=()
+			local noDesc="No Description"
 			local longestDesc=0
-			local maxWidth="$COLUMNS"
+			local maxWidth="${COLUMNS:-80}"
 			local truncPoint=""
 			local tableWidth=""
 			local tableTop=""
@@ -484,27 +482,17 @@ msrc() {
 			local tableBot=""
 
 			# Get data on all files
-			for x in $BASH_MSRC_DIR/*.bashrc; do
-				tname=${x/*\/}
+			for x in "${!files[@]}"; do
+				tname=${files[x]/*\/}
 				tname=${tname/%.bashrc}
 
-				mapfile -t dm < "$x"
-				for tdesc in "${dm[@]}"; do
-					[[ "$tdesc" =~ ^# ]] || continue
-					if [[ "$tdesc" =~ ^#[[:blank:]]*(D|d)escription:[[:blank:]]* ]]; then
-						tdesc="${tdesc#${BASH_REMATCH[0]}}"
-						break
-					else
-						tdesc=""
-					fi
-				done
+				tdesc=${desc[x]:-$noDesc}
 
 				[ "$longestName" -lt "${#tname}" ] && longestName="${#tname}"
 				[ "$longestDesc" -lt "${#tdesc}" ] && longestDesc="${#tdesc}"
 
 				name+=( "$tname" )
-				desc+=( "$tdesc" )
-				if [ -x "$x" ]; then
+				if [ -x "${files[x]}" ]; then
 					# Green for Executable
 					status+=( $(echo -ne "\e[32;1m") )
 				else
@@ -513,7 +501,9 @@ msrc() {
 				fi
 			done
 
-			# Set point at which to truncate descriptions
+			# Leave room for the placeholder, borders and padding on narrow terminals.
+			local minWidth=$((longestName + ${#noDesc} + 7))
+			[ "$maxWidth" -lt "$minWidth" ] && maxWidth=$minWidth
 			truncPoint=$(( maxWidth - longestName - 10 ))
 
 			# Calculate Table Width
@@ -553,7 +543,7 @@ msrc() {
 					[ "${#desc[x]}" -ge "$truncPoint" ] && tdesc+="..."
 					pBuffer+=$(printf "%-$((tableWidth - longestName - 5))s" "$tdesc")
 				else
-					pBuffer+=$(printf "%-$((tableWidth - longestName + 9))s" "$(echo -ne "\e[2;3mNo Description\e[22;23m")")
+					pBuffer+=$(printf "%-$((tableWidth - longestName + 9))s" "$(echo -ne "\e[2;3m${noDesc}\e[22;23m")")
 				fi
 
 				pBuffer+=$(echo -en " \e[37;1m║")$'\n'
