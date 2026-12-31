@@ -330,24 +330,17 @@ cd() {
 
 			# Offer to create directory if it doesn't exist
 			if [ "$dir" ]&&[ ! -e "$dir" ]; then
-				# Find at what point the directory does not exist
-				local bpath
-				local gpath
-				local dcount=0
-				local IFS='/'
-				
-				for x in $dir; do
-					dcount="$((dcount + 1))"
-					if [ -d "${gpath}/$x" ]; then
-						gpath+="$x/"
-					else
-						bpath="$(echo "$dir" | cut -d '/' -f ${dcount}-)/"
-						break
-					fi
-
+				# Move each existing component, including its slash, into the prefix.
+				local gpath=""
+				local bpath="${dir%/}/"
+				while [ "$bpath" ]; do
+					x="${bpath%%/*}/"
+					[ -d "${gpath}$x" ] || break
+					gpath+="$x"
+					bpath="${bpath#*/}"
 				done
-				
-				echo -e "Directory does not exist: \e[1;32m${gpath}\e[31m${bpath}\e[22;37m"
+
+				printf "Directory does not exist: \e[1;32m%s\e[31m%s\e[22;37m\n" "$gpath" "$bpath"
 				tput sc
 				echo -n "Do you want to create it? [Y/N*] "
 				read -rsn1 yorn
@@ -356,7 +349,7 @@ cd() {
 
 				if [ "${yorn,,}" = "y" ]; then
 					mkdir -p "$dir" || return "$?"
-					echo -e "Created Directory: \e[2;1m${gpath}\e[22;1;36m${bpath}\e[22;37m"
+					printf "Created Directory: \e[2;1m%s\e[22;1;36m%s\e[22;37m\n" "$gpath" "$bpath"
 				else
 					echo "Directory not created & Directory Change aborted"
 					return 1
